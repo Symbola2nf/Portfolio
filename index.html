@@ -1,1 +1,370 @@
 
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>سيف الإسلام - التجربة التفاعلية</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Kufi+Arabic:wght@400;600;800&family=Roboto+Mono:wght@700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg-color: #0d1117;
+            --text-color: #c9d1d9;
+            --primary-color: #00ffff; /* Cyan for hologram effect */
+            --secondary-color: #f778ba;
+            --card-bg: rgba(10, 25, 47, 0.8);
+            --border-color: rgba(0, 255, 255, 0.3);
+        }
+        *, *::before, *::after { box-sizing: border-box; }
+        body {
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            font-family: 'Noto Kufi Arabic', sans-serif;
+            margin: 0;
+            overflow: hidden;
+            cursor: default;
+        }
+        #three-canvas { position: fixed; top: 0; left: 0; outline: none; z-index: 1; }
+        
+        /* --- Overlay Screens --- */
+        .overlay-screen { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(13, 17, 23, 0.9); z-index: 10000; display: flex; flex-direction: column; align-items: center; justify-content: center; transition: opacity 1s ease-out; text-align: center; padding: 2rem; }
+        .loader { width: 60px; height: 60px; border-radius: 50%; border: 5px solid var(--border-color); border-top-color: var(--primary-color); animation: spin 1s linear infinite; }
+        .overlay-text { margin-top: 20px; font-size: 1.2rem; color: var(--primary-color); }
+        #instructions { cursor: pointer; opacity: 0; pointer-events: none; }
+        #instructions.visible { opacity: 1; pointer-events: auto; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+
+        /* --- Crosshair --- */
+        #crosshair { position: fixed; top: 50%; left: 50%; width: 10px; height: 10px; border: 2px solid rgba(255, 255, 255, 0.5); border-radius: 50%; transform: translate(-50%, -50%); z-index: 2; display: none; }
+        #crosshair.visible { display: block; }
+        #crosshair.active { border-color: var(--secondary-color); background: var(--secondary-color); }
+
+        /* --- Hologram Window --- */
+        .ui-window { position: fixed; top: 50%; left: 50%; width: 90vw; max-width: 800px; max-height: 80vh; z-index: 100; opacity: 0; pointer-events: none; display: flex; flex-direction: column; transform: translate(-50%, -50%) scale(0.5) perspective(1000px) rotateY(30deg); transition: opacity 0.5s ease, transform 0.5s ease; }
+        .ui-window.show { opacity: 1; pointer-events: auto; transform: translate(-50%, -50%) scale(1) perspective(1000px) rotateY(0deg); }
+        .hologram-content { background: var(--card-bg); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border: 1px solid var(--border-color); border-radius: 16px; box-shadow: 0 0 30px var(--primary-color), inset 0 0 15px rgba(0, 255, 255, 0.2); animation: hologram-flicker 8s linear infinite; position: relative; overflow: hidden; }
+        .hologram-content::after { content: ''; position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: linear-gradient(to bottom, rgba(0, 255, 255, 0.1) 1px, transparent 1px); background-size: 100% 4px; animation: scanlines 2s linear infinite; pointer-events: none; }
+        @keyframes scanlines { from { background-position: 0 0; } to { background-position: 0 -20px; } }
+        @keyframes hologram-flicker { 0%, 100% { opacity: 1; } 50% { opacity: 0.95; } 50.2% { opacity: 1; } 90% { opacity: 1; } 90.1% { opacity: 0.9; } 90.3% { opacity: 1; } }
+        .ui-window-header { padding: 0.75rem 1rem; border-bottom: 1px solid var(--border-color); display: flex; justify-content: space-between; align-items: center; }
+        .ui-window-title { font-weight: 800; color: var(--primary-color); text-shadow: 0 0 5px var(--primary-color); }
+        .ui-window-close { width: 24px; height: 24px; background: var(--secondary-color); border: none; border-radius: 50%; cursor: pointer; transition: transform 0.2s; }
+        .ui-window-close:hover { transform: scale(1.1); }
+        .ui-window-content { padding: 1.5rem; overflow-y: auto; }
+
+        /* --- Mobile Controls --- */
+        #joystick-container { position: fixed; bottom: 20px; left: 20px; width: 120px; height: 120px; z-index: 3; display: none; }
+        #joystick-base { position: absolute; width: 100%; height: 100%; background: rgba(255, 255, 255, 0.1); border-radius: 50%; border: 2px solid rgba(255, 255, 255, 0.2); }
+        #joystick-stick { position: absolute; top: 30px; left: 30px; width: 60px; height: 60px; background: rgba(255, 255, 255, 0.3); border-radius: 50%; }
+    </style>
+</head>
+<body>
+    <div id="loading-screen" class="overlay-screen">
+        <div class="loader"></div>
+        <p class="overlay-text">جارٍ تحميل البيئة التفاعلية...</p>
+    </div>
+    
+    <div id="instructions" class="overlay-screen">
+        <div class="text-center">
+            <h1 class="text-4xl font-bold mb-4 text-white">مرحباً بك في عالمي</h1>
+            <p id="desktop-instructions" class="text-xl text-gray-300 mb-8">استخدم <kbd class="px-2 py-1 text-lg font-mono bg-gray-700 rounded">W A S D</kbd> للحركة والفأرة للنظر حولك.</p>
+            <p id="mobile-instructions" class="text-xl text-gray-300 mb-8">استخدم عصا التحكم للحركة، واسحب على يمين الشاشة للنظر.</p>
+            <button id="start-button" class="px-8 py-4 bg-primary text-black font-bold rounded-lg text-xl">انقر هنا للبدء</button>
+        </div>
+    </div>
+
+    <div id="crosshair"></div>
+    <div id="joystick-container">
+        <div id="joystick-base"></div>
+        <div id="joystick-stick"></div>
+    </div>
+
+    <canvas id="three-canvas"></canvas>
+
+    <!-- UI Windows -->
+    <div id="about-window" class="ui-window"><div class="hologram-content"><div class="ui-window-header"><span class="ui-window-title">من أنا</span><button class="ui-window-close" data-window="about-window"></button></div><div class="ui-window-content"><h2 class="font-display text-4xl text-primary mb-4">رؤية مزدوجة. تنفيذ متكامل.</h2><p class="text-lg leading-relaxed">أنا سيف الإسلام، مهندس برمجيات ومبدع مونتاج. أعيش على الخط الفاصل بين الدقة التقنية والسرد البصري. هذا المزيج الفريد يمنحني القدرة على فهم المشاريع من منظورين: كيف تعمل، وكيف تبدو وتُشعِر المستخدم.<br/><br/> سواء كنت تبني تطبيقًا معقدًا، أو تطلق حملة إعلانية، أو تحتاج إلى حل يجمع بين الاثنين، فأنا هنا لتحويل فكرتك إلى واقع ملموس ومؤثر.</p></div></div></div>
+    <div id="skills-window" class="ui-window"><div class="hologram-content"><div class="ui-window-header"><span class="ui-window-title">ترسانة المهارات</span><button class="ui-window-close" data-window="skills-window"></button></div><div class="ui-window-content grid grid-cols-1 md:grid-cols-2 gap-6" id="skills-grid"></div></div></div>
+    <div id="portfolio-window" class="ui-window"><div class="hologram-content"><div class="ui-window-header"><span class="ui-window-title">معرض الأعمال</span><button class="ui-window-close" data-window="portfolio-window"></button></div><div class="ui-window-content space-y-8" id="portfolio-grid"></div></div></div>
+    <div id="contact-window" class="ui-window"><div class="hologram-content"><div class="ui-window-header"><span class="ui-window-title">تواصل معي</span><button class="ui-window-close" data-window="contact-window"></button></div><div class="ui-window-content"><h2 class="font-display text-4xl text-primary mb-6 text-center">لنصنع شيئًا مذهلاً</h2><form id="service-request-form" class="space-y-6"></form></div></div></div>
+
+    <script type="importmap">
+        { "imports": { 
+            "three": "https://cdn.jsdelivr.net/npm/three@0.164.1/build/three.module.js", 
+            "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.164.1/examples/jsm/", 
+            "gsap": "https://unpkg.com/gsap@3.12.5/index.js"
+        } }
+    </script>
+    <script type="module">
+        import * as THREE from 'three';
+        import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+        import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
+        import { gsap } from 'gsap';
+
+        let scene, camera, renderer, pointerLockControls;
+        let raycaster, INTERSECTED;
+        const clock = new THREE.Clock();
+        const interactiveObjects = new THREE.Group();
+        let isWindowOpen = false;
+        
+        const moveState = { forward: 0, right: 0 };
+        const velocity = new THREE.Vector3();
+        const direction = new THREE.Vector3();
+        const isTouchDevice = 'ontouchstart' in window;
+
+        const euler = new THREE.Euler(0, 0, 0, 'YXZ');
+        const lookSensitivity = 0.002;
+
+        const skillsData = [ { name: 'تطوير الويب', icon: `<path d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4"></path>`, desc: "بناء تطبيقات ويب حديثة وتفاعلية باستخدام أحدث التقنيات." }, { name: 'تطوير الجوال', icon: `<path d="M12 18h.01M7 21h10a2 2 0 002-2V5a2 2 0 00-2-2H7a2 2 0 00-2 2v14a2 2 0 002 2z"></path>`, desc: "تصميم وبرمجة تطبيقات جوال أصلية لمنصات iOS و Android." }, { name: 'برامج سطح المكتب', icon: `<path d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"></path>`, desc: "تطوير برمجيات قوية وفعالة لأنظمة التشغيل المختلفة." }, { name: 'مونتاج إبداعي', icon: `<path d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"></path>`, desc: "إنتاج فيديوهات احترافية، من الإعلانات إلى المحتوى الإبداعي." } ];
+        const portfolioData = [ { title: 'إعلان لعلامة تجارية', url: 'https://www.youtube.com/embed/KeBKMOAs_a8' }, { title: 'فيديو ترويجي لمنتج', url: 'https://www.youtube.com/embed/1wgL00xdLrU' }, { title: 'إعلان موشن جرافيك', url: 'https://www.youtube.com/embed/YRsisuGTUw8' }, { title: 'إعلان لمنتج قهوة', url: 'https://www.youtube.com/embed/MIwTS0pxr28' } ];
+
+        function init() {
+            setupScene();
+            setupControls();
+            create3DWorld();
+            renderDOMContent();
+            setupEventListeners();
+            animate();
+        }
+
+        function setupScene() {
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x0a192f);
+            camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+            camera.position.set(0, 1.6, 5);
+            
+            renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('three-canvas'), antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.toneMapping = THREE.ACESFilmicToneMapping;
+            renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+            const ambientLight = new THREE.AmbientLight(0x404040, 2);
+            scene.add(ambientLight);
+            
+            scene.add(interactiveObjects);
+        }
+
+        function setupControls() {
+            if (isTouchDevice) {
+                document.getElementById('desktop-instructions').style.display = 'none';
+                document.getElementById('joystick-container').style.display = 'block';
+                setupTouchControls();
+            } else {
+                document.getElementById('mobile-instructions').style.display = 'none';
+                setupPointerLockControls();
+            }
+            raycaster = new THREE.Raycaster(new THREE.Vector3(), new THREE.Vector3(0, 0, -1), 0, 5);
+        }
+        
+        function setupPointerLockControls() {
+            pointerLockControls = new PointerLockControls(camera, document.body);
+            const startButton = document.getElementById('start-button');
+            startButton.addEventListener('click', () => pointerLockControls.lock());
+
+            pointerLockControls.addEventListener('lock', () => {
+                document.getElementById('instructions').classList.remove('visible');
+                document.getElementById('crosshair').classList.add('visible');
+            });
+            pointerLockControls.addEventListener('unlock', () => {
+                if (!isWindowOpen) document.getElementById('instructions').classList.add('visible');
+                document.getElementById('crosshair').classList.remove('visible');
+            });
+            scene.add(pointerLockControls.getObject());
+        }
+
+        function setupTouchControls() {
+            const joystickStick = document.getElementById('joystick-stick');
+            const joystickContainer = document.getElementById('joystick-container');
+            const stickRadius = joystickContainer.offsetWidth / 2;
+            const stickMaxOffset = stickRadius - joystickStick.offsetWidth / 2;
+
+            joystickContainer.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false });
+            joystickContainer.addEventListener('touchmove', (e) => {
+                e.preventDefault();
+                const touch = e.touches[0];
+                const rect = joystickContainer.getBoundingClientRect();
+                let x = touch.clientX - rect.left - stickRadius;
+                let y = touch.clientY - rect.top - stickRadius;
+                const distance = Math.min(Math.sqrt(x*x + y*y), stickMaxOffset);
+                const angle = Math.atan2(y, x);
+
+                joystickStick.style.transform = `translate(${Math.cos(angle) * distance}px, ${Math.sin(angle) * distance}px)`;
+                moveState.forward = -Math.sin(angle) * (distance / stickMaxOffset);
+                moveState.right = Math.cos(angle) * (distance / stickMaxOffset);
+            }, { passive: false });
+
+            joystickContainer.addEventListener('touchend', () => {
+                joystickStick.style.transform = 'translate(0, 0)';
+                moveState.forward = 0;
+                moveState.right = 0;
+            });
+            
+            let lastTouchX = 0, lastTouchY = 0;
+            document.body.addEventListener('touchstart', (e) => {
+                if (e.touches[0].clientX > window.innerWidth / 2) {
+                    lastTouchX = e.touches[0].clientX;
+                    lastTouchY = e.touches[0].clientY;
+                }
+            });
+            
+            document.body.addEventListener('touchmove', (e) => {
+                if (e.touches[0].clientX > window.innerWidth / 2) {
+                    const touch = e.touches[0];
+                    const dx = touch.clientX - lastTouchX;
+                    const dy = touch.clientY - lastTouchY;
+                    
+                    euler.setFromQuaternion(camera.quaternion);
+                    euler.y -= dx * lookSensitivity;
+                    euler.x -= dy * lookSensitivity;
+                    euler.x = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, euler.x));
+                    camera.quaternion.setFromEuler(euler);
+
+                    lastTouchX = touch.clientX;
+                    lastTouchY = touch.clientY;
+                }
+            }, { passive: false });
+        }
+
+        function create3DWorld() {
+            const loadingManager = new THREE.LoadingManager(() => {
+                const loadingScreen = document.getElementById('loading-screen');
+                gsap.to(loadingScreen, { opacity: 0, duration: 1, onComplete: () => {
+                    loadingScreen.style.display = 'none';
+                    document.getElementById('instructions').classList.add('visible');
+                }});
+            });
+            const loader = new GLTFLoader(loadingManager);
+
+            // FIX: Using a reliable jsDelivr CDN link for the GitHub release asset.
+            const modelUrl = 'https://cdn.jsdelivr.net/gh/Symbola2nf/Portfolio@main/futuristic_room.glb';
+            loader.load(modelUrl, (gltf) => {
+                scene.add(gltf.scene);
+            }, undefined, (error) => {
+                console.error('An error happened while loading the model:', error);
+                const loadingText = document.querySelector('#loading-screen .overlay-text');
+                loadingText.textContent = "فشل تحميل النموذج. يرجى تحديث الصفحة.";
+                document.querySelector('#loading-screen .loader').style.display = 'none';
+            });
+            
+            const interactivePointsData = [ { name: "about", windowId: "about-window", position: [-4, 1.5, 2] }, { name: "skills", windowId: "skills-window", position: [4, 1.5, 2] }, { name: "portfolio", windowId: "portfolio-window", position: [-4, 1.5, -2] }, { name: "contact", windowId: "contact-window", position: [4, 1.5, -2] } ];
+            interactivePointsData.forEach(data => {
+                const geometry = new THREE.SphereGeometry(0.2, 16, 16);
+                const material = new THREE.MeshBasicMaterial({ color: 0x00ffff, transparent: true, opacity: 0.7, blending: THREE.AdditiveBlending });
+                const point = new THREE.Mesh(geometry, material);
+                point.position.set(...data.position);
+                point.name = data.name;
+                point.userData = { windowId: data.windowId, interactive: true };
+                
+                const spriteMaterial = new THREE.SpriteMaterial({ map: createGlowTexture(), color: 0x00ffff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
+                const sprite = new THREE.Sprite(spriteMaterial);
+                sprite.scale.set(1.5, 1.5, 1.5);
+                point.add(sprite);
+                interactiveObjects.add(point);
+            });
+        }
+        
+        function createGlowTexture() { const canvas = document.createElement('canvas'); canvas.width = 128; canvas.height = 128; const context = canvas.getContext('2d'); const gradient = context.createRadialGradient(64, 64, 0, 64, 64, 64); gradient.addColorStop(0, 'rgba(100, 255, 255, 0.8)'); gradient.addColorStop(0.5, 'rgba(0, 255, 255, 0.3)'); gradient.addColorStop(1, 'rgba(0, 255, 255, 0)'); context.fillStyle = gradient; context.fillRect(0, 0, 128, 128); return new THREE.CanvasTexture(canvas); }
+        function renderDOMContent() { const skillsContainer = document.getElementById('skills-grid'); skillsContainer.innerHTML = skillsData.map(skill => `<div class="p-4 text-center bg-gray-500/10 rounded-xl border border-border-color"><svg class="w-12 h-12 mx-auto mb-2 text-primary" fill="none" stroke-width="1.5" stroke="currentColor" viewBox="0 0 24 24">${skill.icon}</svg><h3 class="font-bold text-lg">${skill.name}</h3><p class="text-sm text-gray-400">${skill.desc}</p></div>`).join(''); const portfolioContainer = document.getElementById('portfolio-grid'); portfolioContainer.innerHTML = portfolioData.map(item => `<div class="mb-6"><h3 class="font-bold text-xl mb-2">${item.title}</h3><div class="aspect-video rounded-lg overflow-hidden border-2 border-border-color"><iframe src="${item.url}" class="w-full h-full" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe></div></div>`).join(''); document.getElementById('service-request-form').innerHTML = `<input type="text" placeholder="الاسم" required class="form-input w-full bg-transparent border-border-color text-white"><input type="email" placeholder="البريد الإلكتروني" required class="form-input w-full bg-transparent border-border-color text-white"><textarea placeholder="رسالتك..." required class="form-input w-full bg-transparent border-border-color text-white" rows="3"></textarea><button type="submit" class="w-full bg-primary text-black font-bold py-3 rounded-lg transition-transform transform hover:scale-105">إرسال</button>`; }
+
+        function openWindow(windowId) {
+            isWindowOpen = true;
+            if (!isTouchDevice) pointerLockControls.unlock();
+            document.getElementById(windowId).classList.add('show');
+            document.getElementById('crosshair').classList.remove('visible');
+            if (isTouchDevice) document.getElementById('joystick-container').style.display = 'none';
+        }
+
+        function closeWindow(windowId) {
+            isWindowOpen = false;
+            document.getElementById(windowId).classList.remove('show');
+            document.getElementById('instructions').classList.add('visible');
+        }
+
+        function setupEventListeners() {
+            window.addEventListener('resize', onWindowResize);
+            document.addEventListener('keydown', onKeyAction.bind(null, true));
+            document.addEventListener('keyup', onKeyAction.bind(null, false));
+            document.addEventListener('click', onMouseClick);
+            
+            document.querySelectorAll('.ui-window-close').forEach(btn => {
+                btn.addEventListener('click', (e) => { e.stopPropagation(); closeWindow(btn.dataset.window); });
+            });
+            
+            document.getElementById('start-button').addEventListener('click', () => {
+                 if (isTouchDevice) {
+                    document.getElementById('instructions').classList.remove('visible');
+                    document.getElementById('crosshair').classList.add('visible');
+                    document.getElementById('joystick-container').style.display = 'block';
+                 }
+            });
+        }
+        
+        function onKeyAction(isDown, event) { if (isTouchDevice) return; const state = isDown ? 1 : 0; switch (event.code) { case 'ArrowUp': case 'KeyW': moveState.forward = state; break; case 'ArrowDown': case 'KeyS': moveState.forward = -state; break; case 'ArrowLeft': case 'KeyA': moveState.right = -state; break; case 'ArrowRight': case 'KeyD': moveState.right = state; break; } }
+        function onWindowResize() { camera.aspect = window.innerWidth / window.innerHeight; camera.updateProjectionMatrix(); renderer.setSize(window.innerWidth, window.innerHeight); }
+
+        function onMouseClick() {
+            if (INTERSECTED && INTERSECTED.userData.interactive && !isWindowOpen && (pointerLockControls?.isLocked || isTouchDevice)) {
+                openWindow(INTERSECTED.userData.windowId);
+            }
+        }
+
+        function updateMovement(delta) {
+            const speed = 5.0;
+            if (isTouchDevice) {
+                const moveVector = new THREE.Vector3(moveState.right, 0, moveState.forward);
+                moveVector.applyQuaternion(camera.quaternion);
+                camera.position.x -= moveVector.x * speed * delta;
+                camera.position.z -= moveVector.z * speed * delta;
+            } else if (pointerLockControls?.isLocked) {
+                velocity.x -= velocity.x * 10.0 * delta;
+                velocity.z -= velocity.z * 10.0 * delta;
+                direction.z = Number(moveState.forward === 1) - Number(moveState.forward === -1);
+                direction.x = Number(moveState.right === 1) - Number(moveState.right === -1);
+                direction.normalize();
+                if (moveState.forward !== 0) velocity.z -= direction.z * 40.0 * delta;
+                if (moveState.right !== 0) velocity.x -= direction.x * 40.0 * delta;
+                pointerLockControls.moveRight(-velocity.x * delta);
+                pointerLockControls.moveForward(-velocity.z * delta);
+            }
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const delta = clock.getDelta();
+            
+            updateMovement(delta);
+
+            const isPlayerControlActive = pointerLockControls?.isLocked || (isTouchDevice && !isWindowOpen);
+            if (isPlayerControlActive) {
+                raycaster.setFromCamera({x: 0, y: 0}, camera);
+                const intersects = raycaster.intersectObjects(interactiveObjects.children, false);
+                const crosshair = document.getElementById('crosshair');
+
+                if (intersects.length > 0) {
+                    if (INTERSECTED != intersects[0].object) {
+                        gsap.to(INTERSECTED?.scale, { x: 1, y: 1, z: 1, duration: 0.3 });
+                        INTERSECTED = intersects[0].object;
+                        gsap.to(INTERSECTED.scale, { x: 1.5, y: 1.5, z: 1.5, duration: 0.3 });
+                        crosshair.classList.add('active');
+                    }
+                } else {
+                    gsap.to(INTERSECTED?.scale, { x: 1, y: 1, z: 1, duration: 0.3 });
+                    INTERSECTED = null;
+                    crosshair.classList.remove('active');
+                }
+            } else {
+                 gsap.to(INTERSECTED?.scale, { x: 1, y: 1, z: 1, duration: 0.3 });
+                 INTERSECTED = null;
+                 document.getElementById('crosshair').classList.remove('active');
+            }
+            
+            renderer.render(scene, camera);
+        }
+
+        init();
+    </script>
+</body>
+</html>
